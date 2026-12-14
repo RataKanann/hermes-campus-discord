@@ -1,0 +1,73 @@
+# Hermes Agent Configuration Template — v4.0 (3-Layer Hybrid • Silent & Fast Mode • Zero VIP)
+_config_version: 59
+
+timezone: Asia/Jakarta
+
+plugins:
+  enabled:
+    - google
+    - ponytail
+
+model:
+  default: gemini-3.8-flash
+  provider: gemini
+  base_url: https://generativelanguage.googleapis.com/v1beta
+
+# Fast response tuning: low reasoning effort + batch mode avoids Gemini "waiting for first stream chunk"
+agent:
+  reasoning_effort: low
+
+streaming:
+  enabled: false
+
+# Completely silence internal noisy logs ("Reading skill...", "Working — iteration...") on Discord!
+display:
+  tool_progress: "off"
+  show_reasoning: false
+  platforms:
+    discord:
+      tool_progress: "off"
+      streaming: false
+      show_reasoning: false
+      interim_assistant_messages: false
+      long_running_notifications: false
+      suppress_warning_notifications: true
+      busy_ack_detail: false
+      cleanup_progress: true
+
+fallback_providers:
+  - provider: gemini
+    model: gemini-3.1-flash-lite
+    base_url: https://generativelanguage.googleapis.com/v1beta
+  - provider: gemini
+    model: gemini-2.5-flash-lite
+    base_url: https://generativelanguage.googleapis.com/v1beta
+  - provider: custom
+    model: qwen2.5:3b
+    base_url: http://localhost:11434/v1
+
+platforms:
+  discord:
+    enabled: true
+    gateway_restart_notification: false
+    typing_indicator: true
+    allow_admin_from:
+      - "YOUR_DISCORD_ADMIN_USER_ID"
+    group_allow_admin_from:
+      - "YOUR_DISCORD_ADMIN_USER_ID"
+    require_admin_for_exec_approval: true
+
+discord:
+  # Restrict Hermes strictly to Admin Command Center & Security Escalation channels
+  allowed_channels: "YOUR_ADMIN_CMD_CHANNEL_ID,YOUR_SECURITY_ESCALATION_CHANNEL_ID"
+  free_response_channels: "YOUR_ADMIN_CMD_CHANNEL_ID"
+  reactions: false
+  allow_mentions:
+    everyone: false
+    roles: false
+    users: true
+    replied_user: true
+  extra:
+    require_admin_for_exec_approval: true
+    allow_admin_from:
+      - "YOUR_DISCORD_ADMIN_USER_ID"

@@ -1,0 +1,28 @@
+# Secrets & Environment (NEVER COMMIT REAL TOKENS)
+.env
+.env.*
+!.env.example
+
+# Live server IDs & runtime state (keep template clean)
+config/server_manifest.json
+menfess_counter.json
+*.db
+
+# Hermes runtime & personal sessions
+sessions/
+logs/
+cache/
+memories/
+auth.json
+
+# Python & Virtual Environments
+__pycache__/
+*.py[cod]
+.venv/
+.venv-praison/
+venv/
+*.egg-info/
+
+# OS
+.DS_Store
+Thumbs.db
