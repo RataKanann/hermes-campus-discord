@@ -25,7 +25,7 @@ from pathlib import Path
 
 import aiohttp
 import discord
-from discord.ext import commands
+from discord.ext import commands, tasks
 from dotenv import load_dotenv
 
 PROJECT_ROOT = Path(__file__).resolve().parent
@@ -90,61 +90,97 @@ async def fetch_and_clean_url(url: str) -> str:
 def next_menfess_number() -> str:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     counter_file = STATE_DIR / "menfess_counter.json"
-    count = 3
+    count = 0
     if counter_file.exists():
         try:
-            count = int(json.loads(counter_file.read_text(encoding="utf-8")).get("count", 3))
+            count = int(json.loads(counter_file.read_text(encoding="utf-8")).get("count", 0))
         except Exception:
-            count = 3
+            count = 0
     count += 1
     counter_file.write_text(json.dumps({"count": count}), encoding="utf-8")
     return f"#MF-{count:04d}"
 
 
 async def screen_menfess_with_ollama(message_text: str) -> dict:
-    """Screen Menfess locally via Ollama. Returns {status: SAFE|REJECT|ESCALATE, category, reason}."""
+    """Screen Menfess locally via deterministic rules + Ollama. Defaults to SAFE for normal campus chatter."""
+    text_lower = message_text.lower()
+
+    # 1. Deterministic fast guard for obvious high-risk violations (doxxing / judol / severe threats)
+    if re.search(r"(?:\+62|62|0)8[1-9][0-9\-\s]{7,13}", message_text):
+        return {
+            "status": "ESCALATE",
+            "category": "Keamanan",
+            "reason": "Terdeteksi nomor HP pribadi (potensi doxxing)",
+        }
+    if re.search(r"\b\d{16}\b", message_text):
+        return {
+            "status": "ESCALATE",
+            "category": "Keamanan",
+            "reason": "Terdeteksi nomor identitas 16 digit / NIK (doxxing)",
+        }
+    if re.search(r"\b(slot\s*gacor|judi\s*online|judol|maxwin|zeus\s*slot|togel\s*online|open\s*bo)\b", text_lower):
+        return {
+            "status": "REJECT",
+            "category": "Spam",
+            "reason": "Promosi judi online / konten terlarang",
+        }
+    if re.search(r"\b(bunuh\s+aja|gue\s+bunuh|aku\s+bunuh|perkosa|ledakin\s+kampus|bom\s+kampus)\b", text_lower):
+        return {
+            "status": "ESCALATE",
+            "category": "Keamanan",
+            "reason": "Ancaman kekerasan serius",
+        }
+
+    # 2. Permissive AI check (DEFAULT = SAFE; only block clear severe abuse/doxxing/SARA)
     sys_prompt = (
-        "Kamu adalah AI Moderator Menfess Universitas Gunadarma. Klasifikasikan pesan ke salah satu status:\n"
-        "- SAFE: Pesan aman/positif/curhat kuliah/titip salam sopan/tanya akademik/info barang hilang.\n"
-        "- REJECT: Kata kasar ringan atau spam biasa yang tidak layak tayang.\n"
-        "- ESCALATE: Ancaman keamanan serius! Mengandung doxxing (NPM lengkap + nama untuk mempermalukan, nomor HP, alamat kos pribadi), "
-        "SARA berat, ancaman kekerasan, pemerasan, atau link phishing/judi online.\n\n"
-        "Contoh 1 ('Semangat UTS Struktur Data anak FTI!'):\n"
-        '{"status": "SAFE", "category": "Apresiasi", "reason": "Pesan positif menyemangati kuliah"}\n'
-        "Contoh 2 ('Jangan dekat-dekat Andi NPM 50421999 HP 081234567 kos gang kober penipu!'):\n"
-        '{"status": "ESCALATE", "category": "Keamanan", "reason": "Doxxing data pribadi NPM, nomor HP, dan alamat kos"}\n\n'
-        "Balas HANYA 1 baris JSON valid dengan key: status (SAFE/REJECT/ESCALATE), category (Akademik/Curhat/Apresiasi/Lost & Found), dan reason."
+        "Kamu adalah AI Moderator Menfess mahasiswa Universitas Gunadarma yang SANTAI dan ADIL.\n"
+        "ATURAN UTAMA: DEFAULT STATUS ADALAH SAFE! Jangan pernah menolak pesan biasa, pesan percobaan/tes, curhat, pertanyaan kuliah, "
+        "bahasa gaul mahasiswa, atau pesan yang memakai awalan trigger seperti ug!, !ug, gundar!, tanya!, info!, curhat!.\n\n"
+        "Definisi status:\n"
+        "- SAFE: SEMUA pesan normal, tes kirim menfess, sapaan, curhat kuliah/percintaan, titip salam, tanya jadwal/dosen/kampus, "
+        "cari teman, info barang hilang, atau bahasa santai mahasiswa yang tidak menyakiti siapa pun.\n"
+        "- REJECT: HANYA jika pesan berisi makian sangat kasar/kotor untuk menghina orang, konten pornografi/NSFW vulgar, atau spam promosi/judi.\n"
+        "- ESCALATE: HANYA jika ada doxxing (menyebar data pribadi seperti alamat kos/rumah/NPM seseorang untuk mempermalukan), "
+        "SARA berat (menghina agama/ras/suku), ancaman kekerasan, atau link phishing.\n\n"
+        "Contoh 1 ('!ug aku mau kirim menfess'):\n"
+        '{"status": "SAFE", "reason": "Pesan normal / percobaan kirim menfess"}\n'
+        "Contoh 2 ('ug! ada yg tau ruang sidang PI di kampus D lantai berapa?'):\n"
+        '{"status": "SAFE", "reason": "Pertanyaan kampus yang wajar"}\n'
+        "Contoh 3 ('dasar anak anjing babi lo semua mahasiswa bodoh tolol'):\n"
+        '{"status": "REJECT", "reason": "Makian kasar dan penghinaan langsung"}\n'
+        "Contoh 4 ('Sebar alamat rumah si Budi Jl Margonda no 5 NPM 50421999 biar kapok'):\n"
+        '{"status": "ESCALATE", "reason": "Doxxing alamat pribadi dan NPM untuk mempermalukan"}\n\n'
+        "Jika ragu, PILIH SAFE.\n"
+        "Balas HANYA 1 baris JSON valid dengan key: status (SAFE/REJECT/ESCALATE) dan reason."
     )
-    raw = await call_ollama_chat(sys_prompt, f"Periksa pesan menfess ini:\n{message_text}", temperature=0.1)
+    try:
+        raw = await call_ollama_chat(sys_prompt, f"Periksa pesan menfess ini:\n{message_text}", temperature=0.0)
+    except Exception:
+        # If Ollama is busy/offline, deterministic rules above already passed -> allow clean message through
+        return {"status": "SAFE", "category": "Menfess", "reason": "Lolos filter dasar (Ollama offline)"}
+
     start, end = raw.find("{"), raw.rfind("}")
     if start != -1 and end > start:
         try:
             parsed = json.loads(raw[start : end + 1])
-            status = str(parsed.get("status", "REJECT")).upper()
+            status = str(parsed.get("status", "SAFE")).upper()
             if status not in {"SAFE", "REJECT", "ESCALATE"}:
-                status = "REJECT"
+                status = "SAFE"
             return {
                 "status": status,
-                "category": str(parsed.get("category", "Curhat")),
+                "category": "Menfess",
                 "reason": str(parsed.get("reason", "")),
             }
         except Exception:
             pass
-    return {"status": "ESCALATE", "category": "Review", "reason": "Format respons filter ragu-ragu — dieskalasi ke Hermes"}
+    return {"status": "SAFE", "category": "Menfess", "reason": "Lolos filter (default aman)"}
 
 
 class MenfessSubmitModal(discord.ui.Modal, title="💌 Kirim Menfess Anonim Gundar"):
-    kategori = discord.ui.TextInput(
-        label="Kategori (Akademik/Curhat/Apresiasi/LostFound)",
-        placeholder="Contoh: Curhat",
-        default="Curhat",
-        max_length=20,
-        required=True,
-    )
     pesan = discord.ui.TextInput(
         label="Isi Menfess Anonim",
         style=discord.TextStyle.paragraph,
-        placeholder="Tulis pesanmu dengan sopan (Tanpa SARA / tanpa sebar nomor HP, alamat, atau NPM orang lain)...",
+        placeholder="Tulis menfess bebas di sini (tanpa SARA / doxxing). Bisa pakai ug!, tanya!, info!, dll.",
         min_length=8,
         max_length=900,
         required=True,
@@ -159,7 +195,6 @@ class MenfessSubmitModal(discord.ui.Modal, title="💌 Kirim Menfess Anonim Gund
         await self.cog.process_menfess_submission(
             user=interaction.user,
             raw_text=str(self.pesan.value),
-            preferred_category=str(self.kategori.value),
             reply_ephemeral=interaction.followup.send,
         )
 
@@ -178,7 +213,10 @@ class MenfessActionView(discord.ui.View):
         custom_id="gundar:menfess_submit_btn",
     )
     async def submit_menfess_btn(self, interaction: discord.Interaction, button: discord.ui.Button):
-        is_gundar = await self.cog.verify_is_gundar_student(interaction.user.id)
+        if isinstance(interaction.user, discord.Member):
+            is_gundar = any(r.name == "🎓 Mahasiswa Gundar" for r in interaction.user.roles)
+        else:
+            is_gundar = await self.cog.verify_is_gundar_student(interaction.user.id)
         if not is_gundar:
             await interaction.response.send_message(
                 "🔒 **Akses Ditolak!** Fitur Menfess dikunci eksklusif hanya untuk pemilik role **`🎓 Mahasiswa Gundar`**.\n"
@@ -193,9 +231,78 @@ class OllamaHelperCog(commands.Cog, name="OllamaHelper"):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
         self._menfess_panel_ready = False
+        self._sticky_lock = asyncio.Lock()
+
+    async def refresh_menfess_sticky(self, channel: discord.TextChannel):
+        """Keep a sleek 2-line sticky notice at the very bottom of #💌・menfess-kampus."""
+        async with self._sticky_lock:
+            sticky_footer = "📌 Sticky Info • Lihat aturan lengkap di Pinned Messages"
+            try:
+                async for old_msg in channel.history(limit=15):
+                    if (
+                        self.bot.user
+                        and old_msg.author.id == self.bot.user.id
+                        and not old_msg.pinned
+                        and old_msg.embeds
+                        and (old_msg.embeds[0].footer.text or "") == sticky_footer
+                    ):
+                        try:
+                            await old_msg.delete()
+                        except discord.HTTPException:
+                            pass
+            except discord.HTTPException:
+                pass
+
+            sticky_embed = discord.Embed(
+                description=(
+                    "📌 **Info Menfess:** Kirim menfess khusus **`🎓 Mahasiswa Gundar`** "
+                    "(verifikasi di <#1581737134581354579> → kirim di <#1582030373175689289>). "
+                    "Jika **Bot Gunadarma** sedang tidak berfungsi, gunakan **`/confess`** (**Bot Scrump 24/7**) di <#1582030373175689289>. "
+                    "Non-mahasiswa hanya bisa membaca & berdiskusi di Thread."
+                ),
+                color=0x6366F1,
+            )
+            sticky_embed.set_footer(text=sticky_footer)
+            try:
+                await channel.send(embed=sticky_embed)
+            except discord.HTTPException:
+                pass
 
     async def cog_load(self):
         self.bot.add_view(MenfessActionView(self))
+        if not self.update_server_stats_loop.is_running():
+            self.update_server_stats_loop.start()
+
+    async def cog_unload(self):
+        if self.update_server_stats_loop.is_running():
+            self.update_server_stats_loop.cancel()
+
+    @tasks.loop(minutes=10)
+    async def update_server_stats_loop(self):
+        guild = self._get_campus_guild()
+        if not guild:
+            return
+        total = guild.member_count or len(guild.members)
+        bots = sum(1 for m in guild.members if m.bot)
+        for vc in guild.voice_channels:
+            if vc.name.lower().startswith("all members:"):
+                target = f"All members: {total}"
+                if vc.name != target:
+                    try:
+                        await vc.edit(name=target)
+                    except discord.HTTPException:
+                        pass
+            elif vc.name.lower().startswith("bots:"):
+                target = f"Bots: {bots}"
+                if vc.name != target:
+                    try:
+                        await vc.edit(name=target)
+                    except discord.HTTPException:
+                        pass
+
+    @update_server_stats_loop.before_loop
+    async def _before_stats_loop(self):
+        await self.bot.wait_until_ready()
 
     def _get_campus_guild(self) -> discord.Guild | None:
         if GUILD_ID:
@@ -285,7 +392,7 @@ class OllamaHelperCog(commands.Cog, name="OllamaHelper"):
             except discord.HTTPException:
                 pass
 
-    async def process_menfess_submission(self, user: discord.abc.User, raw_text: str, preferred_category: str, reply_ephemeral):
+    async def process_menfess_submission(self, user: discord.abc.User, raw_text: str, reply_ephemeral):
         # 1. Hard verification gate
         if not await self.verify_is_gundar_student(user.id):
             await reply_ephemeral(
@@ -303,7 +410,6 @@ class OllamaHelperCog(commands.Cog, name="OllamaHelper"):
 
         status = verdict["status"]
         reason = verdict["reason"]
-        category = preferred_category.strip() or verdict["category"]
 
         if status == "ESCALATE":
             await self.escalate_to_hermes(
@@ -335,8 +441,8 @@ class OllamaHelperCog(commands.Cog, name="OllamaHelper"):
 
         mf_num = next_menfess_number()
         embed = discord.Embed(
-            title=f"💌 Menfess {mf_num} • [{category.title()}]",
-            description=f"\"{raw_text.strip()}\"",
+            title=f"💌 Menfess {mf_num}",
+            description=raw_text.strip(),
             color=0x7C3AED,
             timestamp=datetime.now(timezone.utc),
         )
@@ -351,6 +457,7 @@ class OllamaHelperCog(commands.Cog, name="OllamaHelper"):
             await posted.create_thread(name=f"💬 Diskusi {mf_num}", auto_archive_duration=1440)
         except discord.HTTPException:
             pass
+        await self.refresh_menfess_sticky(menfess_ch)
 
         await reply_ephemeral(
             f"✅ **Menfess {mf_num} Berhasil Tayang!** Cek pesan anonimmu di {menfess_ch.mention}.",
@@ -378,7 +485,7 @@ class OllamaHelperCog(commands.Cog, name="OllamaHelper"):
         async def dm_reply(text: str, ephemeral: bool = False):
             await ctx.reply(text)
 
-        await self.process_menfess_submission(ctx.author, pesan, "Curhat", dm_reply)
+        await self.process_menfess_submission(ctx.author, pesan, dm_reply)
 
     @commands.command(name="tanya", aliases=["faq"])
     async def cmd_tanya_ollama(self, ctx: commands.Context, *, pertanyaan: str = ""):
@@ -475,6 +582,29 @@ class OllamaHelperCog(commands.Cog, name="OllamaHelper"):
 
     @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
+        # Auto-Thread & Reactions for external confession bots (e.g. Scrump) in #💌・menfess-kampus
+        if (
+            message.author.bot
+            and self.bot.user
+            and message.author.id != self.bot.user.id
+            and isinstance(message.channel, discord.TextChannel)
+            and "menfess-kampus" in message.channel.name
+            and message.embeds
+        ):
+            for emoji in ("❤️", "🔥", "🫂"):
+                try:
+                    await message.add_reaction(emoji)
+                except discord.HTTPException:
+                    pass
+            try:
+                emb_title = (message.embeds[0].title or "").strip()
+                m_num = re.search(r"#\d+", emb_title)
+                t_name = f"💬 Diskusi Menfess {m_num.group(0)}" if m_num else "💬 Diskusi Menfess"
+                await message.create_thread(name=t_name[:95], auto_archive_duration=1440)
+            except discord.HTTPException:
+                pass
+            await self.refresh_menfess_sticky(message.channel)
+            return
         if message.author.bot:
             return
 

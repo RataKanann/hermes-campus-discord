@@ -8,14 +8,22 @@ Streamlined launcher focusing strictly on:
 
 from __future__ import annotations
 
+import asyncio
+import atexit
 import os
+import signal
+import sys
 from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 import discord
 from discord.ext import commands
 from dotenv import load_dotenv
 
-PROJECT_ROOT = Path(__file__).resolve().parent
+from scripts.bot_status import set_bot_status
 STATE_DIR = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "hermes"
 
 for env_path in (PROJECT_ROOT / ".env", STATE_DIR / ".env", Path.home() / ".hermes" / ".env"):
@@ -58,6 +66,9 @@ class CampusCoreBot(commands.Bot):
             name="Keamanan & Info Kampus • ?bantuan",
         )
         await self.change_presence(status=discord.Status.online, activity=activity)
+        if not getattr(self, "_announced_online", False):
+            self._announced_online = True
+            await asyncio.to_thread(set_bot_status, "online")
         print(f"🛡️ [ONLINE] Campus Guard & Info Bot ready as {self.user} (Latency: {round(self.latency * 1000)}ms)")
 
 
@@ -89,7 +100,22 @@ async def cmd_bantuan(ctx: commands.Context):
     await ctx.reply(embed=embed, mention_author=False)
 
 
+def _announce_offline_once():
+    if not getattr(_announce_offline_once, "_done", False):
+        _announce_offline_once._done = True
+        set_bot_status("offline")
+
+
 if __name__ == "__main__":
     if not CORE_TOKEN:
         raise SystemExit("ERROR: DISCORD_BOT_TOKEN or CAMPUS_BOT_TOKEN must be set in .env")
-    bot.run(CORE_TOKEN)
+    atexit.register(_announce_offline_once)
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        try:
+            signal.signal(sig, lambda *_: (_announce_offline_once(), sys.exit(0)))
+        except Exception:
+            pass
+    try:
+        bot.run(CORE_TOKEN)
+    finally:
+        _announce_offline_once()

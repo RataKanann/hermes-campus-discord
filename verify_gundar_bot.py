@@ -13,6 +13,7 @@ Requires in `.env`:
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import secrets
@@ -182,10 +183,10 @@ class EmailRequestModal(discord.ui.Modal, title="📧 Verifikasi Email Resmi Gun
 
         await interaction.response.defer(ephemeral=True, thinking=True)
         try:
-            send_otp_email(email_val, otp_code, str(self.nama.value).strip())
+            await asyncio.to_thread(send_otp_email, email_val, otp_code, str(self.nama.value).strip())
         except Exception as exc:
             await interaction.followup.send(
-                f"⚠️ Gagal mengirim email OTP (`{exc}`). Pastikan `SMTP_EMAIL` & `SMTP_APP_PASSWORD` sudah benar.",
+                f"⚠️ Gagal mengirim email OTP (`{exc}`).",
                 ephemeral=True,
             )
             return
@@ -235,6 +236,12 @@ class EnterOTPModal(discord.ui.Modal, title="🔢 Masukkan Kode OTP"):
 
         try:
             await interaction.user.add_roles(role, reason=f"Verified via Gunadarma Email OTP ({record['email']})")
+            tamu_role = discord.utils.get(interaction.guild.roles, name="🌐 Publik / Tamu")
+            if tamu_role and tamu_role in interaction.user.roles:
+                try:
+                    await interaction.user.remove_roles(tamu_role, reason="Auto-remove Tamu role after Gunadarma verification")
+                except discord.HTTPException:
+                    pass
             try:
                 await interaction.user.edit(nick=record["nickname"])
             except discord.HTTPException:
