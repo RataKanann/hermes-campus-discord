@@ -581,6 +581,31 @@ class OllamaHelperCog(commands.Cog, name="OllamaHelper"):
             await ctx.reply(f"✅ Pengumuman berhasil dirangkum & ditayangkan ke {target_ch.mention}!", mention_author=False)
 
     @commands.Cog.listener()
+    async def on_invite_create(self, invite: discord.Invite):
+        """Allow temporary invites for all members, but auto-delete permanent invites (max_age == 0) from non-admins."""
+        if invite.max_age != 0:
+            return
+        inviter = invite.inviter
+        if not inviter or inviter.bot:
+            return
+        if ADMIN_USER_ID and inviter.id == ADMIN_USER_ID:
+            return
+        if isinstance(inviter, discord.Member) and inviter.guild_permissions.administrator:
+            return
+        try:
+            await invite.delete(reason="Link invite permanen hanya untuk Admin; member hanya boleh link sementara.")
+        except discord.HTTPException:
+            return
+        try:
+            await inviter.send(
+                "🔒 **Link Invite Permanen Dibatasi!**\n"
+                "Untuk keamanan server **Gunadarma**, member hanya diizinkan membuat **link invite sementara** "
+                "(misalnya **7 hari, 1 hari, 6 jam, atau 30 menit**). Silakan buat ulang link invite dengan batas waktu (jangan pilih *Never*) ya!"
+            )
+        except discord.HTTPException:
+            pass
+
+    @commands.Cog.listener()
     async def on_message(self, message: discord.Message):
         # Auto-Thread & Reactions for external confession bots (e.g. Scrump) in #💌・menfess-kampus
         if (

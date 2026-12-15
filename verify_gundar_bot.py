@@ -147,7 +147,7 @@ def send_otp_email(to_email: str, otp_code: str, nama: str):
 class EmailRequestModal(discord.ui.Modal, title="📧 Verifikasi Email Resmi Gunadarma"):
     nama = discord.ui.TextInput(
         label="Nama Panggilan",
-        placeholder="Contoh: Rafi",
+        placeholder="Contoh: Sugeng",
         min_length=2,
         max_length=24,
         required=True,
@@ -301,6 +301,26 @@ async def setup_hook():
         await web.TCPSite(runner, "0.0.0.0", port).start()
 
 
+def build_otp_embed() -> discord.Embed:
+    return discord.Embed(
+        title="🎓 VERIFIKASI EMAIL RESMI UNIVERSITAS GUNADARMA (OTP)",
+        description=(
+            "Untuk memastikan kamu adalah **Mahasiswa** atau **Dosen/Staff aktif Gunadarma**, "
+            "sistem akan mengirimkan **kode OTP 6 digit** ke email resmi Gundar kamu:\n\n"
+            "• **Mahasiswa:** `@student.gunadarma.ac.id` → Role **`🎓 Mahasiswa Gundar`**\n"
+            "• **Dosen / Staff:** `@staff.gunadarma.ac.id` / `@gunadarma.ac.id` → Role **`🏫 Dosen / Staff Gundar`**\n\n"
+            "1️⃣ Klik **`📧 Kirim OTP ke Email Gundar`**\n"
+            "2️⃣ Cek Inbox/Spam email Gundar kamu, lalu klik **`🔢 Masukkan Kode OTP`**\n\n"
+            "🔒 **Privasi & Keamanan Terjamin:**\n"
+            "Tenang aja, bot ini **tidak pernah meminta password akunmu** dan **tidak menyimpan email/data pribadi apa pun** "
+            "(kode OTP cuma disimpan sementara di memori & otomatis hangus dalam 5 menit; Menfess juga 100% anonim). "
+            "Kalau masih ragu, kamu bisa cek langsung seluruh source code bot ini di "
+            "[github.com/RataKanann/hermes-campus-discord](https://github.com/RataKanann/hermes-campus-discord)."
+        ),
+        color=0x10B981,
+    )
+
+
 @bot.event
 async def on_ready():
     print(f"📧 [Verify Bot] ONLINE as {bot.user}")
@@ -314,19 +334,7 @@ async def on_ready():
                 has_otp_panel = True
                 break
         if not has_otp_panel:
-            embed = discord.Embed(
-                title="🎓 VERIFIKASI EMAIL RESMI UNIVERSITAS GUNADARMA (OTP)",
-                description=(
-                    "Untuk memastikan kamu adalah **Mahasiswa** atau **Dosen/Staff aktif Gunadarma**, "
-                    "sistem akan mengirimkan **kode OTP 6 digit** ke email resmi Gundar kamu:\n\n"
-                    "• **Mahasiswa:** `@student.gunadarma.ac.id` → Role **`🎓 Mahasiswa Gundar`**\n"
-                    "• **Dosen / Staff:** `@staff.gunadarma.ac.id` / `@gunadarma.ac.id` → Role **`🏫 Dosen / Staff Gundar`**\n\n"
-                    "1️⃣ Klik **`📧 Kirim OTP ke Email Gundar`**\n"
-                    "2️⃣ Cek Inbox/Spam email Gundar kamu, lalu klik **`🔢 Masukkan Kode OTP`**"
-                ),
-                color=0x10B981,
-            )
-            msg = await ch.send(embed=embed, view=GundarOTPView())
+            msg = await ch.send(embed=build_otp_embed(), view=GundarOTPView())
             try:
                 await msg.pin()
             except discord.HTTPException:
@@ -337,19 +345,7 @@ async def on_ready():
 @commands.has_permissions(administrator=True)
 async def cmd_setup_otp(ctx: commands.Context):
     """Post panel verifikasi Email OTP Gunadarma di channel saat ini."""
-    embed = discord.Embed(
-        title="🎓 VERIFIKASI EMAIL RESMI UNIVERSITAS GUNADARMA (OTP)",
-        description=(
-            "Untuk memastikan kamu adalah **Mahasiswa** atau **Dosen/Staff aktif Gunadarma**, "
-            "sistem akan mengirimkan **kode OTP 6 digit** ke email resmi Gundar kamu:\n\n"
-            "• **Mahasiswa:** `@student.gunadarma.ac.id` → Role **`🎓 Mahasiswa Gundar`**\n"
-            "• **Dosen / Staff:** `@staff.gunadarma.ac.id` / `@gunadarma.ac.id` → Role **`🏫 Dosen / Staff Gundar`**\n\n"
-            "1️⃣ Klik **`📧 Kirim OTP ke Email Gundar`**\n"
-            "2️⃣ Cek Inbox/Spam email Gundar kamu, lalu klik **`🔢 Masukkan Kode OTP`**"
-        ),
-        color=0x10B981,
-    )
-    msg = await ctx.send(embed=embed, view=GundarOTPView())
+    msg = await ctx.send(embed=build_otp_embed(), view=GundarOTPView())
     try:
         await msg.pin()
     except discord.HTTPException:
