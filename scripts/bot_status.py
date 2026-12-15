@@ -43,15 +43,15 @@ def set_bot_status(status: str) -> None:
         except Exception:
             pass
 
-    # 2. Post short status message
+    # 2. Post short status message (tagging @everyone)
     if status == "online":
         content = (
-            "🟢 **Bot Gunadarma & Verifikasi OTP sekarang ONLINE!** "
+            "@everyone 🟢 **Bot Gunadarma & Verifikasi OTP sekarang ONLINE!** "
             "(Menfess tombol, Info Kampus & Verifikasi Email aktif kembali)."
         )
     else:
         content = (
-            "🔴 **Bot Gunadarma & Verifikasi OTP sedang OFFLINE sementara.** "
+            "@everyone 🔴 **Bot Gunadarma & Verifikasi OTP sedang OFFLINE sementara.** "
             "(Menfess cadangan 24/7 tetap bisa pakai `/confess` dari **Bot Scrump** di <#1582030373175689289>)."
         )
 
@@ -59,7 +59,7 @@ def set_bot_status(status: str) -> None:
         r = httpx.post(
             f"https://discord.com/api/v10/channels/{STATUS_CHANNEL_ID}/messages",
             headers=headers,
-            json={"content": content},
+            json={"content": content, "allowed_mentions": {"parse": ["everyone"]}},
             timeout=8,
         )
         if r.status_code < 300:

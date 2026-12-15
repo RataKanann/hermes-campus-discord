@@ -305,12 +305,14 @@ def build_otp_embed() -> discord.Embed:
     return discord.Embed(
         title="🎓 VERIFIKASI EMAIL RESMI UNIVERSITAS GUNADARMA (OTP)",
         description=(
-            "Untuk memastikan kamu adalah **Mahasiswa** atau **Dosen/Staff aktif Gunadarma**, "
-            "sistem akan mengirimkan **kode OTP 6 digit** ke email resmi Gundar kamu:\n\n"
+            "⚠️ **WAJIB TAHAP 1 (UNTUK SEMUA MEMBER BARU):**\n"
+            "Klik reaction **✅** pada pesan **Dyno (`VERIFICATION`) di atas** terlebih dahulu untuk membuka akses dasar server (`🌐 Publik / Tamu`).\n\n"
+            "🎓 **TAHAP 2 (KHUSUS MAHASISWA / DOSEN GUNADARMA):**\n"
+            "Setelah klik ✅ di atas, lanjutkan verifikasi email resmi Gundar untuk membuka akses **Khusus Gundar & Menfess** (role Tamu akan otomatis dilepas):\n"
             "• **Mahasiswa:** `@student.gunadarma.ac.id` → Role **`🎓 Mahasiswa Gundar`**\n"
             "• **Dosen / Staff:** `@staff.gunadarma.ac.id` / `@gunadarma.ac.id` → Role **`🏫 Dosen / Staff Gundar`**\n\n"
             "1️⃣ Klik **`📧 Kirim OTP ke Email Gundar`**\n"
-            "2️⃣ Cek Inbox/Spam email Gundar kamu, lalu klik **`🔢 Masukkan Kode OTP`**\n\n"
+            "2️⃣ Cek Inbox / Junk (Spam) di **Outlook (Microsoft 365)** email Gundar kamu, lalu klik **`🔢 Masukkan Kode OTP`**\n\n"
             "🔒 **Privasi & Keamanan Terjamin:**\n"
             "Tenang aja, bot ini **tidak pernah meminta password akunmu** dan **tidak menyimpan email/data pribadi apa pun** "
             "(kode OTP cuma disimpan sementara di memori & otomatis hangus dalam 5 menit; Menfess juga 100% anonim). "
