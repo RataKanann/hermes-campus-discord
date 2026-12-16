@@ -69,11 +69,28 @@ async def call_ollama_chat(system_prompt: str, user_prompt: str, *, temperature:
             {"role": "user", "content": user_prompt},
         ],
     }
-    async with aiohttp.ClientSession() as session:
-        async with session.post(url, json=payload, timeout=aiohttp.ClientTimeout(total=90)) as resp:
-            resp.raise_for_status()
-            data = await resp.json()
-            return (data.get("message", {}).get("content") or "").strip()
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, json=payload, timeout=aiohttp.ClientTimeout(total=15)) as resp:
+                resp.raise_for_status()
+                data = await resp.json()
+                return (data.get("message", {}).get("content") or "").strip()
+    except Exception:
+        if not GOOGLE_API_KEY:
+            raise
+        for g_model in ("gemini-3.5-flash", "gemini-3.1-flash-lite"):
+            g_url = f"https://generativelanguage.googleapis.com/v1beta/models/{g_model}:generateContent?key={GOOGLE_API_KEY}"
+            g_payload = {
+                "systemInstruction": {"parts": [{"text": system_prompt}]},
+                "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+                "generationConfig": {"temperature": temperature, "maxOutputTokens": 900},
+            }
+            async with aiohttp.ClientSession() as session:
+                async with session.post(g_url, json=g_payload, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+                    if resp.status == 200:
+                        data = await resp.json()
+                        return data["candidates"][0]["content"]["parts"][0]["text"].strip()
+        raise RuntimeError("Ollama offline dan Gemini fallback gagal merespons.")
 
 
 async def fetch_and_clean_url(url: str) -> str:
