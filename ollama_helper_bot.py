@@ -58,6 +58,9 @@ def load_knowledge_base() -> str:
     return "\n\n".join(parts)[:10000]
 
 
+GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY", "").strip()
+
+
 async def call_ollama_chat(system_prompt: str, user_prompt: str, *, temperature: float = 0.3) -> str:
     url = f"{OLLAMA_BASE_URL}/api/chat"
     payload = {
